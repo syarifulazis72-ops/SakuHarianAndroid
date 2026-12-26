@@ -1,168 +1,83 @@
-name: Build SakuHarian v11 ProRestored APK
+name: Build SakuHarian v12 APK
 
 on:
-  push:
-    branches: [ main ]
   workflow_dispatch:
+    inputs:
+      zip_path:
+        description: "Path relatif file ZIP di repo"
+        required: true
+        default: "SakuHarian_PocoX7Pro_v12_V8UI_V11Features.zip"
+      gradle_task:
+        description: "Task Gradle (assembleDebug atau assembleRelease)"
+        required: true
+        default: "assembleDebug"
+  push:
+    branches:
+      - main
+    paths:
+      - "**.zip"
+      - ".github/workflows/build-sakuharian-v12.yml"
+
+permissions:
+  contents: read
 
 jobs:
-  build:
+  build-apk:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract ZIP project
-        run: |
-          rm -rf build_src
-          mkdir -p build_src
-          ZIP_FILE="SakuHarian_PocoX7Pro_v11_ProRestored (1).zip"
-          unzip -q "$ZIP_FILE" -d build_src
-
-          if [ -f "build_src/SakuHarian_PocoX7Pro_v11_ProRestored/gradlew" ] || [ -f "build_src/SakuHarian_PocoX7Pro_v11_ProRestored/settings.gradle" ] || [ -f "build_src/SakuHarian_PocoX7Pro_v11_ProRestored/settings.gradle.kts" ]; then
-            PROJECT_DIR="build_src/SakuHarian_PocoX7Pro_v11_ProRestored"
-          elif [ -f "build_src/gradlew" ] || [ -f "build_src/settings.gradle" ] || [ -f "build_src/settings.gradle.kts" ]; then
-            PROJECT_DIR="build_src"
-          else
-            FOUND_GRADLE="$(find build_src -maxdepth 3 -name 'gradlew' -o -name 'settings.gradle' -o -name 'settings.gradle.kts' | head -n1)"
-            PROJECT_DIR="$(dirname "$FOUND_GRADLE")"
-          fi
-
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Menggunakan PROJECT_DIR=$PROJECT_DIR"
-
-      - name: Fix regex escapes in PaymentNotificationListener.java
-        run: |
-          TARGET="$PROJECT_DIR/app/src/main/java/com/azis/sakuharian/service/PaymentNotificationListener.java"
-          if [ ! -f "$TARGET" ]; then
-            TARGET="$(find "$PROJECT_DIR" -name 'PaymentNotificationListener.java' | head -n1)"
-          fi
-          if [ -z "$TARGET" ] || [ ! -f "$TARGET" ]; then
-            echo "PaymentNotificationListener.java tidak ditemukan"
-            exit 1
-          fi
-
-          python3 - "$TARGET" <<'PY'
-          import pathlib, re, sys
-
-          p = pathlib.Path(sys.argv[1])
-          src = p.read_text(encoding="utf-8")
-
-          tokens = re.split(r'("(?:\\.|[^"\\])*")', src)
-          fixed_tokens = []
-          for tok in tokens:
-              if tok.startswith('"') and tok.endswith('"'):
-                  tok = re.sub(r'(?<!\\)\\([sdwbSDWB.\-])', r'\\\\\1', tok)
-              fixed_tokens.append(tok)
-
-          out = "".join(fixed_tokens)
-          if out != src:
-              p.write_text(out, encoding="utf-8")
-              print(f"Patched regex escapes in {p}")
-          else:
-              print(f"No regex escape changes needed in {p}")
-          PY
-
-      - name: Fix missing refreshTransactionsList() in MainActivity.java
-        run: |
-          TARGET="$PROJECT_DIR/app/src/main/java/com/azis/sakuharian/MainActivity.java"
-          if [ ! -f "$TARGET" ]; then
-            TARGET="$(find "$PROJECT_DIR" -name 'MainActivity.java' | head -n1)"
-          fi
-          if [ -z "$TARGET" ] || [ ! -f "$TARGET" ]; then
-            echo "MainActivity.java tidak ditemukan"
-            exit 1
-          fi
-
-          python3 - "$TARGET" <<'PY'
-          import pathlib, re, sys
-
-          p = pathlib.Path(sys.argv[1])
-          src = p.read_text(encoding="utf-8")
-
-          if re.search(r'\b(private|public|protected)?\s*(static\s+)?void\s+refreshTransactionsList\s*\(', src):
-              print("refreshTransactionsList() sudah ada, tidak perlu patch.")
-              sys.exit(0)
-
-          candidates = [
-              "refreshTransactions",
-              "loadTransactions",
-              "reloadTransactions",
-              "refreshData",
-              "loadData",
-              "updateTransactionsList",
-          ]
-          found_delegate = None
-          for name in candidates:
-              if re.search(rf'\b{name}\s*\(', src):
-                  found_delegate = name
-                  break
-
-          idx = src.rfind("}")
-          if idx == -1:
-              print("Kurung tutup class tidak ditemukan")
-              sys.exit(1)
-
-          body = f"        {found_delegate}();\n" if found_delegate else ""
-          stub = (
-              "\n    private void refreshTransactionsList() {\n"
-              f"{body}"
-              "    }\n"
-          )
-          patched = src[:idx] + stub + src[idx:]
-          p.write_text(patched, encoding="utf-8")
-          print(f"Added refreshTransactionsList() stub (delegate={found_delegate or 'none'})")
-          PY
-
       - name: Set up JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
+          distribution: temurin
+          java-version: "17"
 
-      - name: Install Android SDK Platform 35 & Build Tools
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Extract project ZIP
         shell: bash
         run: |
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "sdk.dir=$SDK_ROOT" > "$PROJECT_DIR/local.properties"
-          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-            SDKM="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          else
-            SDKM="$(command -v sdkmanager || find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n1)"
-          fi
-          if [ -z "$SDKM" ]; then
-            echo "sdkmanager tidak ditemukan di $SDK_ROOT"
-            exit 1
-          fi
-          (yes || true) | "$SDKM" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
-          "$SDKM" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
+          ZIP_FILE="${{ github.event.inputs.zip_path || 'SakuHarian_PocoX7Pro_v12_V8UI_V11Features.zip' }}"
+          test -f "$ZIP_FILE" || { echo "ZIP tidak ditemukan: $ZIP_FILE"; exit 1; }
 
-      - name: Set up Gradle 8.7
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
+          rm -rf build_src
+          mkdir -p build_src
+          unzip -q "$ZIP_FILE" -d build_src
 
-      - name: Build Debug & Release APKs
-        working-directory: ${{ env.PROJECT_DIR }}
+          PROJECT_ROOT="$(find build_src -maxdepth 3 -name 'gradlew' -printf '%h\n' | head -n 1)"
+          if [ -z "$PROJECT_ROOT" ]; then
+            PROJECT_ROOT="$(find build_src -maxdepth 3 -name 'settings.gradle*' -printf '%h\n' | head -n 1)"
+          fi
+          test -n "$PROJECT_ROOT" || { echo "Struktur proyek Gradle tidak ditemukan di dalam ZIP."; exit 1; }
+
+          echo "PROJECT_ROOT=$PROJECT_ROOT" >> "$GITHUB_ENV"
+          chmod +x "$PROJECT_ROOT/gradlew" || true
+
+      - name: Build APK with Gradle
+        shell: bash
         run: |
+          TASK="${{ github.event.inputs.gradle_task || 'assembleDebug' }}"
+          cd "$PROJECT_ROOT"
           if [ -x "./gradlew" ]; then
-            chmod +x ./gradlew
-            ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
+            ./gradlew --stacktrace "$TASK"
           else
-            gradle assembleDebug assembleRelease --no-daemon --stacktrace
+            gradle --stacktrace "$TASK"
           fi
 
-      - name: Upload Debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: SakuHarian-v11-ProRestored-Debug-APK
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+      - name: Collect APK artifacts
+        shell: bash
+        run: |
+          mkdir -p apk_out
+          find "$PROJECT_ROOT" -path "*/build/outputs/apk/*/*.apk" -type f -exec cp -v {} apk_out/ \;
+          ls -lh apk_out/
 
-      - name: Upload Release APK (unsigned)
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SakuHarian-v11-ProRestored-Release-Unsigned-APK
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
+          name: SakuHarian-PocoX7Pro-v12-apk
+          path: apk_out/*.apk
+          if-no-files-failed: true
