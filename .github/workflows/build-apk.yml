@@ -1,98 +1,86 @@
-name: Build Android APK
+name: Build SakuHarian v11 ProRestored APK
 
 on:
   push:
-    branches:
-      - main
-      - master
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-  pull_request:
-    branches:
-      - main
-      - master
+    branches: [ main ]
   workflow_dispatch:
-    inputs:
-      build_type:
-        description: 'Jenis build APK'
-        required: true
-        default: 'debug'
-        type: choice
-        options:
-          - debug
-          - release
-
-concurrency:
-  group: build-apk-${{ github.ref }}
-  cancel-in-progress: true
-
-permissions:
-  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-disabled: false
-
-      - name: Grant execute permission to gradlew
-        run: chmod +x ./gradlew
-
-      - name: Check project structure & Gradle tasks
+      - name: Extract ZIP project
         run: |
-          ls -la
-          ./gradlew --version
+          rm -rf build_src
+          mkdir -p build_src
+          ZIP_FILE="SakuHarian_PocoX7Pro_v11_ProRestored (1).zip"
+          unzip -q "$ZIP_FILE" -d build_src
 
-      - name: Build Debug APK
-        if: ${{ inputs.build_type != 'release' }}
-        run: ./gradlew assembleDebug --stacktrace
-
-      - name: Build Release APK (unsigned/signed via Gradle)
-        if: ${{ inputs.build_type == 'release' }}
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
-            ./gradlew assembleRelease \
-              -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.keystore" \
-              -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-              -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-              -Pandroid.injected.signing.key.password="$KEY_PASSWORD" \
-              --stacktrace
+          # Deteksi otomatis folder root proyek di dalam ZIP (jika ada subfolder atau langsung di root)
+          if [ -f "build_src/SakuHarian_PocoX7Pro_v11_ProRestored/gradlew" ] || [ -f "build_src/SakuHarian_PocoX7Pro_v11_ProRestored/settings.gradle" ] || [ -f "build_src/SakuHarian_PocoX7Pro_v11_ProRestored/settings.gradle.kts" ]; then
+            PROJECT_DIR="build_src/SakuHarian_PocoX7Pro_v11_ProRestored"
+          elif [ -f "build_src/gradlew" ] || [ -f "build_src/settings.gradle" ] || [ -f "build_src/settings.gradle.kts" ]; then
+            PROJECT_DIR="build_src"
           else
-            ./gradlew assembleRelease --stacktrace
+            FOUND_GRADLE="$(find build_src -maxdepth 3 -name 'gradlew' -o -name 'settings.gradle' -o -name 'settings.gradle.kts' | head -n1)"
+            PROJECT_DIR="$(dirname "$FOUND_GRADLE")"
           fi
 
-      - name: Collect APK artifacts
-        id: apk
-        run: |
-          mkdir -p "$RUNNER_TEMP/dist"
-          find app/build/outputs/apk -type f -name "*.apk" -exec cp -v {} "$RUNNER_TEMP/dist/" \;
-          ls -lh "$RUNNER_TEMP/dist/"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Menggunakan PROJECT_DIR=$PROJECT_DIR"
 
-      - name: Upload APK Artifact
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install Android SDK Platform 35 & Build Tools
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "sdk.dir=$SDK_ROOT" > "$PROJECT_DIR/local.properties"
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKM="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKM="$(command -v sdkmanager || find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n1)"
+          fi
+          if [ -z "$SDKM" ]; then
+            echo "sdkmanager tidak ditemukan di $SDK_ROOT"
+            exit 1
+          fi
+          (yes || true) | "$SDKM" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
+          "$SDKM" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Debug & Release APKs
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          if [ -x "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
+          else
+            gradle assembleDebug assembleRelease --no-daemon --stacktrace
+          fi
+
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: android-apk-${{ inputs.build_type || 'debug' }}-${{ github.run_number }}
-          path: ${{ runner.temp }}/dist/*.apk
-          if-no-files-found: error
-          retention-days: 14
+          name: SakuHarian-v11-ProRestored-Debug-APK
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+
+      - name: Upload Release APK (unsigned)
+        uses: actions/upload-artifact@v4
+        with:
+          name: SakuHarian-v11-ProRestored-Release-Unsigned-APK
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
