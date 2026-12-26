@@ -20,7 +20,6 @@ jobs:
           ZIP_FILE="SakuHarian_PocoX7Pro_v11_ProRestored (1).zip"
           unzip -q "$ZIP_FILE" -d build_src
 
-          # Deteksi otomatis folder root proyek di dalam ZIP (jika ada subfolder atau langsung di root)
           if [ -f "build_src/SakuHarian_PocoX7Pro_v11_ProRestored/gradlew" ] || [ -f "build_src/SakuHarian_PocoX7Pro_v11_ProRestored/settings.gradle" ] || [ -f "build_src/SakuHarian_PocoX7Pro_v11_ProRestored/settings.gradle.kts" ]; then
             PROJECT_DIR="build_src/SakuHarian_PocoX7Pro_v11_ProRestored"
           elif [ -f "build_src/gradlew" ] || [ -f "build_src/settings.gradle" ] || [ -f "build_src/settings.gradle.kts" ]; then
@@ -32,29 +31,40 @@ jobs:
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Menggunakan PROJECT_DIR=$PROJECT_DIR"
-                - name: Patch regex escapes in PaymentNotificationListener.java
+
+      - name: Fix regex escapes in PaymentNotificationListener.java
         run: |
           TARGET="$PROJECT_DIR/app/src/main/java/com/azis/sakuharian/service/PaymentNotificationListener.java"
+          if [ ! -f "$TARGET" ]; then
+            TARGET="$(find "$PROJECT_DIR" -name 'PaymentNotificationListener.java' | head -n1)"
+          fi
+          if [ -z "$TARGET" ] || [ ! -f "$TARGET" ]; then
+            echo "PaymentNotificationListener.java tidak ditemukan"
+            exit 1
+          fi
+
           python3 - "$TARGET" <<'PY'
-          import pathlib, sys
+          import pathlib, re, sys
+
           p = pathlib.Path(sys.argv[1])
-          text = p.read_text(encoding="utf-8")
-          # Perbaiki double-backslash pada regex Java jika masih single-backslash
-          replacements = [
-              (r'\s*', r'\\s*'),
-              (r'\s+', r'\\s+'),
-              (r'\.?', r'\\.?'),
-              (r'\d{2}', r'\\d{2}'),
-              (r'[:\-]?', r'[:\\-]?'),
-          ]
-          for old, new in replacements:
-              # Hindari mengganti yang sudah jadi \\s, \\d, dst.
-              text = text.replace(new, old)
-          # Pastikan pola spesifik pada baris 29, 31, dan 163 valid
-          text = text.replace('"(?:rp\\.?|idr)\\s*([0-9](?:[0-9.,]*[0-9])?)"', '"(?:rp\\\\.?|idr)\\\\s*([0-9](?:[0-9.,]*[0-9])?)"')
-          text = text.replace('(?:biaya\\s*admin|admin\\s*fee|fee)\\s*[:\\-]?\\s*(?:rp\\.?|idr)?\\s*([0-9](?:[0-9.,]*[0-9])?)', '(?:biaya\\\\s*admin|admin\\\\s*fee|fee)\\\\s*[:\\\\-]?\\\\s*(?:rp\\\\.?|idr)?\\\\s*([0-9](?:[0-9.,]*[0-9])?)')
-          text = text.replace('replaceAll("[.,]\\d{2}$", "")', 'replaceAll("[.,]\\\\d{2}$$", "")')
-          p.write_text(text, encoding="utf-8")
+          src = p.read_text(encoding="utf-8")
+
+          # Fix single-backslash regex escapes inside double-quoted Java string literals
+          # without double-escaping sequences that are already escaped.
+          tokens = re.split(r'("(?:\\.|[^"\\])*")', src)
+          fixed_tokens = []
+          for tok in tokens:
+              if tok.startswith('"') and tok.endswith('"'):
+                  # Replace single \s, \d, \w, \b, \S, \D, \W, \., \- when not preceded by another \
+                  tok = re.sub(r'(?<!\\)\\([sdwbSDWB.\-])', r'\\\\\1', tok)
+              fixed_tokens.append(tok)
+
+          out = "".join(fixed_tokens)
+          if out != src:
+              p.write_text(out, encoding="utf-8")
+              print(f"Patched regex escapes in {p}")
+          else:
+              print(f"No regex escape changes needed in {p}")
           PY
 
       - name: Set up JDK 17
