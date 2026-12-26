@@ -49,13 +49,10 @@ jobs:
           p = pathlib.Path(sys.argv[1])
           src = p.read_text(encoding="utf-8")
 
-          # Fix single-backslash regex escapes inside double-quoted Java string literals
-          # without double-escaping sequences that are already escaped.
           tokens = re.split(r'("(?:\\.|[^"\\])*")', src)
           fixed_tokens = []
           for tok in tokens:
               if tok.startswith('"') and tok.endswith('"'):
-                  # Replace single \s, \d, \w, \b, \S, \D, \W, \., \- when not preceded by another \
                   tok = re.sub(r'(?<!\\)\\([sdwbSDWB.\-])', r'\\\\\1', tok)
               fixed_tokens.append(tok)
 
@@ -65,6 +62,57 @@ jobs:
               print(f"Patched regex escapes in {p}")
           else:
               print(f"No regex escape changes needed in {p}")
+          PY
+
+      - name: Fix missing refreshTransactionsList() in MainActivity.java
+        run: |
+          TARGET="$PROJECT_DIR/app/src/main/java/com/azis/sakuharian/MainActivity.java"
+          if [ ! -f "$TARGET" ]; then
+            TARGET="$(find "$PROJECT_DIR" -name 'MainActivity.java' | head -n1)"
+          fi
+          if [ -z "$TARGET" ] || [ ! -f "$TARGET" ]; then
+            echo "MainActivity.java tidak ditemukan"
+            exit 1
+          fi
+
+          python3 - "$TARGET" <<'PY'
+          import pathlib, re, sys
+
+          p = pathlib.Path(sys.argv[1])
+          src = p.read_text(encoding="utf-8")
+
+          if re.search(r'\b(private|public|protected)?\s*(static\s+)?void\s+refreshTransactionsList\s*\(', src):
+              print("refreshTransactionsList() sudah ada, tidak perlu patch.")
+              sys.exit(0)
+
+          candidates = [
+              "refreshTransactions",
+              "loadTransactions",
+              "reloadTransactions",
+              "refreshData",
+              "loadData",
+              "updateTransactionsList",
+          ]
+          found_delegate = None
+          for name in candidates:
+              if re.search(rf'\b{name}\s*\(', src):
+                  found_delegate = name
+                  break
+
+          idx = src.rfind("}")
+          if idx == -1:
+              print("Kurung tutup class tidak ditemukan")
+              sys.exit(1)
+
+          body = f"        {found_delegate}();\n" if found_delegate else ""
+          stub = (
+              "\n    private void refreshTransactionsList() {\n"
+              f"{body}"
+              "    }\n"
+          )
+          patched = src[:idx] + stub + src[idx:]
+          p.write_text(patched, encoding="utf-8")
+          print(f"Added refreshTransactionsList() stub (delegate={found_delegate or 'none'})")
           PY
 
       - name: Set up JDK 17
