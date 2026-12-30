@@ -77,36 +77,42 @@ jobs:
           printf "sdk.dir=%s\n" "$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
 
           if [ ! -f "$PROJECT_DIR/settings.gradle" ] && [ ! -f "$PROJECT_DIR/settings.gradle.kts" ]; then
-            cat <<'EOF' > "$PROJECT_DIR/settings.gradle"
-pluginManagement {
-    repositories {
-        google()
-        mavenCentral()
-        gradlePluginPortal()
-    }
-}
-dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-    repositories {
-        google()
-        mavenCentral()
-    }
-}
-rootProject.name = "SakuHarian_v12"
-include(":app")
-EOF
+            printf '%s\n' \
+              'pluginManagement {' \
+              '    repositories {' \
+              '        google()' \
+              '        mavenCentral()' \
+              '        gradlePluginPortal()' \
+              '    }' \
+              '}' \
+              'dependencyResolutionManagement {' \
+              '    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)' \
+              '    repositories {' \
+              '        google()' \
+              '        mavenCentral()' \
+              '    }' \
+              '}' \
+              'rootProject.name = "SakuHarian_v12"' \
+              'include(":app")' \
+              > "$PROJECT_DIR/settings.gradle"
           fi
 
           if [ ! -f "$PROJECT_DIR/build.gradle" ] && [ ! -f "$PROJECT_DIR/build.gradle.kts" ]; then
-            cat <<'EOF' > "$PROJECT_DIR/build.gradle"
-plugins {
-    id 'com.android.application' version '8.5.2' apply false
-}
-EOF
+            printf '%s\n' \
+              'plugins {' \
+              "    id 'com.android.application' version '8.5.2' apply false" \
+              '}' \
+              > "$PROJECT_DIR/build.gradle"
           fi
 
           mkdir -p "$PROJECT_DIR/gradle/wrapper"
-          printf "distributionBase=GRADLE_USER_HOME\ndistributionPath=wrapper/dists\ndistributionUrl=https\\://services.gradle.org/distributions/gradle-8.7-bin.zip\nzipStoreBase=GRADLE_USER_HOME\nzipStorePath=wrapper/dists\n" > "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
+          printf '%s\n' \
+            'distributionBase=GRADLE_USER_HOME' \
+            'distributionPath=wrapper/dists' \
+            'distributionUrl=https\://services.gradle.org/distributions/gradle-8.7-bin.zip' \
+            'zipStoreBase=GRADLE_USER_HOME' \
+            'zipStorePath=wrapper/dists' \
+            > "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
 
           if [ ! -f "$PROJECT_DIR/gradlew" ]; then
             gradle wrapper --gradle-version 8.7 --project-dir "$PROJECT_DIR" --no-daemon
