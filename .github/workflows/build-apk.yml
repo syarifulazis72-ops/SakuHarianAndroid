@@ -61,32 +61,38 @@ jobs:
           echo "GRADLE_DIR=$GRADLE_DIR" >> "$GITHUB_ENV"
           echo "Ditemukan proyek Gradle di: $GRADLE_DIR"
 
-      - name: Bersihkan init script & sesuaikan Gradle wrapper / local.properties
+      - name: Bersihkan init script, reset cache & paksa Gradle 8.9
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
           set -e
           rm -f "$HOME/.gradle/init.d/gradle-actions.build-result-capture.init.gradle"
+          rm -rf "$HOME/.gradle/caches/9."* "$HOME/.gradle/wrapper/dists/gradle-9."*
           echo "sdk.dir=$ANDROID_HOME" > "$GRADLE_DIR/local.properties"
 
-          WRAPPER_PROP="$GRADLE_DIR/gradle/wrapper/gradle-wrapper.properties"
-          if [ -f "$WRAPPER_PROP" ]; then
-            sed -i 's|gradle-[0-9.]*-all\.zip|gradle-8.9-bin.zip|g; s|gradle-[0-9.]*-bin\.zip|gradle-8.9-bin.zip|g' "$WRAPPER_PROP"
-            cat "$WRAPPER_PROP"
-          fi
+          find "$GRADLE_DIR" -name "gradle-wrapper.properties" | while read -r prop; do
+            echo "Patching: $prop"
+            sed -i -E 's|(distributionUrl=.*gradle-)[0-9.]+(-(bin|all)\.zip)|\18.9\2|g' "$prop"
+            cat "$prop"
+          done
 
       - name: Build Debug APK
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
+          GRADLE_USER_HOME: /tmp/gradle-v12
           GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8"
         run: |
           set -e
           cd "$GRADLE_DIR"
+          gradle --version
           if [ -f "gradlew" ]; then
             chmod +x gradlew
+            ./gradlew --version
             ./gradlew assembleDebug --no-daemon --console=plain
           else
-            gradle assembleDebug --no-daemon --console=plain
+            echo "gradlew tidak ada, menampilkan isi build.gradle root untuk cek versi AGP:"
+            cat build.gradle 2>/dev/null || true
+            exit 1
           fi
 
       - name: Upload APK Debug
