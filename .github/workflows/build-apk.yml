@@ -1,4 +1,4 @@
-name: Build APK SakuHarian v12
+name: Build APK SakuHarian v13
 
 on:
   push:
@@ -32,149 +32,54 @@ jobs:
           unzip -q cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
           mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-33" "platforms;android-34" "build-tools;33.0.2" "build-tools;34.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Ekstrak ZIP SakuHarian v12 dan cari root proyek
+      - name: Ekstrak ZIP SakuHarian v13 dan cari root proyek
         run: |
           set -e
-          rm -rf v12_src
-          mkdir -p v12_src
+          rm -rf v13_src
+          mkdir -p v13_src
 
-          ZIP_FILE=$(ls -1 SakuHarian_v12_Hijau*.zip 2>/dev/null | head -n 1 || true)
+          ZIP_FILE=$(ls -1 SakuHarian_v13*.zip 2>/dev/null | head -n 1 || true)
           if [ -z "$ZIP_FILE" ]; then
-            echo "File ZIP SakuHarian_v12_Hijau*.zip tidak ditemukan di root repo."
+            echo "File ZIP SakuHarian_v13*.zip tidak ditemukan di root repo."
             ls -la
             exit 1
           fi
 
           echo "Mengekstrak $ZIP_FILE"
-          unzip -q "$ZIP_FILE" -d v12_src
+          unzip -q "$ZIP_FILE" -d v13_src
 
-          SETTINGS_FILE=$(find v12_src -maxdepth 6 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) | head -n 1 || true)
-          if [ -n "$SETTINGS_FILE" ]; then
-            PROJECT_DIR=$(dirname "$SETTINGS_FILE")
-          else
-            APP_GRADLE=$(find v12_src -maxdepth 6 -path "*/app/build.gradle" | head -n 1 || true)
-            if [ -n "$APP_GRADLE" ]; then
-              PROJECT_DIR=$(dirname "$(dirname "$APP_GRADLE")")
-            else
-              echo "Tidak ditemukan settings.gradle maupun app/build.gradle di ZIP."
-              find v12_src -maxdepth 6
-              exit 1
-            fi
+          SETTINGS_FILE=$(find v13_src -maxdepth 6 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) | head -n 1 || true)
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "settings.gradle tidak ditemukan di dalam ZIP."
+            find v13_src -maxdepth 6
+            exit 1
           fi
 
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Root proyek terdeteksi -> $PROJECT_DIR"
           ls -la "$PROJECT_DIR"
 
-      - name: Lengkapi file Gradle root, selaraskan AGP & bersihkan init script
+      - name: Siapkan Gradle wrapper dan local.properties
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
           set -e
           rm -f "$HOME/.gradle/init.d/gradle-actions.build-result-capture.init.gradle"
-          rm -rf /tmp/gradle-v12
+          rm -rf /tmp/gradle-v13
           printf "sdk.dir=%s\n" "$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
-
-          printf '%s\n' \
-            'pluginManagement {' \
-            '    repositories {' \
-            '        google()' \
-            '        mavenCentral()' \
-            '        gradlePluginPortal()' \
-            '    }' \
-            '}' \
-            'dependencyResolutionManagement {' \
-            '    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)' \
-            '    repositories {' \
-            '        google()' \
-            '        mavenCentral()' \
-            '    }' \
-            '}' \
-            'rootProject.name = "SakuHarian_v12"' \
-            'include(":app")' \
-            > "$PROJECT_DIR/settings.gradle"
-
-          printf '%s\n' \
-            'plugins {' \
-            "    id 'com.android.application' version '8.1.4' apply false" \
-            '}' \
-            > "$PROJECT_DIR/build.gradle"
-
-          if [ -f "$PROJECT_DIR/app/build.gradle" ]; then
-            sed -i 's/buildToolsVersion "30\.0\.3"/buildToolsVersion "33.0.2"/g' "$PROJECT_DIR/app/build.gradle"
-            if ! grep -q "namespace " "$PROJECT_DIR/app/build.gradle"; then
-              sed -i "s/android {/android {\n    namespace 'com.azis.sakuharian'/g" "$PROJECT_DIR/app/build.gradle"
-            fi
-          fi
-
-          mkdir -p "$PROJECT_DIR/gradle/wrapper"
-          printf '%s\n' \
-            'distributionBase=GRADLE_USER_HOME' \
-            'distributionPath=wrapper/dists' \
-            'distributionUrl=https\://services.gradle.org/distributions/gradle-8.2.1-bin.zip' \
-            'zipStoreBase=GRADLE_USER_HOME' \
-            'zipStorePath=wrapper/dists' \
-            > "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
 
           if [ ! -f "$PROJECT_DIR/gradlew" ]; then
             gradle wrapper --gradle-version 8.2.1 --project-dir "$PROJECT_DIR" --no-daemon
           fi
           chmod +x "$PROJECT_DIR/gradlew"
 
-      - name: Cek & patch kompatibilitas AccountModel (v12)
-        run: |
-          set -e
-          ACC_FILE=$(find "$PROJECT_DIR/app/src" -name "AccountModel.java" | head -n 1 || true)
-          FILTER_FILE=$(find "$PROJECT_DIR/app/src" -name "OwnerFilterHelper.java" | head -n 1 || true)
-          echo "AccountModel: ${ACC_FILE:-tidak ada}"
-          echo "OwnerFilterHelper: ${FILTER_FILE:-tidak ada}"
-
-          if [ -n "$ACC_FILE" ]; then
-            echo "--- Isi AccountModel.java ---"
-            cat "$ACC_FILE"
-            if ! grep -q "getOwner(" "$ACC_FILE"; then
-              awk 'BEGIN{p=0} {buf[NR]=$0} END{
-                for(i=NR;i>=1;i--) if(buf[i] ~ /\}/){idx=i; break}
-                for(i=1;i<idx;i++) print buf[i]
-                print "    public String getOwner() {"
-                print "        try {"
-                print "            java.lang.reflect.Field f = this.getClass().getDeclaredField(\"owner\");"
-                print "            f.setAccessible(true);"
-                print "            Object v = f.get(this);"
-                print "            return v != null ? String.valueOf(v) : \"\";"
-                print "        } catch (Exception e) { return \"\"; }"
-                print "    }"
-                print "}"
-              }' "$ACC_FILE" > "${ACC_FILE}.tmp" && mv "${ACC_FILE}.tmp" "$ACC_FILE"
-            fi
-            if ! grep -q "getBalance(" "$ACC_FILE"; then
-              awk 'BEGIN{p=0} {buf[NR]=$0} END{
-                for(i=NR;i>=1;i--) if(buf[i] ~ /\}/){idx=i; break}
-                for(i=1;i<idx;i++) print buf[i]
-                print "    public double getBalance() {"
-                print "        try {"
-                print "            for (String n : new String[]{\"balance\",\"saldo\",\"amount\"}) {"
-                print "                try {"
-                print "                    java.lang.reflect.Field f = this.getClass().getDeclaredField(n);"
-                print "                    f.setAccessible(true);"
-                print "                    Object v = f.get(this);"
-                print "                    if (v instanceof Number) return ((Number) v).doubleValue();"
-                print "                } catch (Exception ignored) {}"
-                print "            }"
-                print "            return 0.0;"
-                print "        } catch (Exception e) { return 0.0; }"
-                print "    }"
-                print "}"
-              }' "$ACC_FILE" > "${ACC_FILE}.tmp" && mv "${ACC_FILE}.tmp" "$ACC_FILE"
-            fi
-          fi
-
       - name: Build Debug APK
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
-          GRADLE_USER_HOME: /tmp/gradle-v12
+          GRADLE_USER_HOME: /tmp/gradle-v13
           GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8"
         run: |
           set -e
@@ -185,6 +90,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SakuHarian-v12-debug-apk
-          path: "v12_src/**/build/outputs/apk/debug/*.apk"
+          name: SakuHarian-v13-debug-apk
+          path: "v13_src/**/build/outputs/apk/debug/*.apk"
           if-no-files-found: ignore
