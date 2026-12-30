@@ -1,4 +1,3 @@
-
 name: Build SakuHarian v12 Hijau Utuh Tabs Fixed
 
 on:
@@ -25,17 +24,28 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 11 (for Gradle 6.7.1)
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "11"
-
       - name: Set up JDK 17 (for Android SDK cmdline-tools)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Install JDK 11 (for Gradle 6.7.1)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "11"
+          check-latest: false
+
+      - name: Restore JDK 17 as active JAVA_HOME for SDK setup
+        shell: bash
+        run: |
+          JDK17_HOME="${JAVA_HOME_17_X64:-}"
+          if [ -z "$JDK17_HOME" ]; then
+            JDK17_HOME="$(dirname "$(dirname "$(readlink -f "$(find /usr/lib/jvm /opt/hostedtoolcache -path '*17*' -name javac 2>/dev/null | head -n 1)")")")"
+          fi
+          echo "JAVA_HOME=$JDK17_HOME" >> "$GITHUB_ENV"
+          echo "$JDK17_HOME/bin" >> "$GITHUB_PATH"
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -57,11 +67,11 @@ jobs:
           TASK="${{ github.event.inputs.gradle_task || 'assembleDebug' }}"
           JDK11_HOME="${JAVA_HOME_11_X64:-}"
           if [ -z "$JDK11_HOME" ]; then
-            JDK11_HOME="$(dirname "$(dirname "$(readlink -f "$(find /usr/lib/jvm /opt/hostedtoolcache/Java_Temurin_jdk -name javac 2>/dev/null | grep -E '11\.' | head -n 1)")")")"
+            JDK11_HOME="$(dirname "$(dirname "$(readlink -f "$(find /usr/lib/jvm /opt/hostedtoolcache -path '*11*' -name javac 2>/dev/null | head -n 1)")")")"
           fi
           cd "$PROJECT_ROOT"
-          echo "org.gradle.java.home=$JDK11_HOME" >> gradle.properties
-          ./gradlew --stacktrace "$TASK"
+          echo "Using JDK 11: $JDK11_HOME"
+          ./gradlew --stacktrace -Dorg.gradle.java.home="$JDK11_HOME" "$TASK"
 
       - name: Collect APK
         shell: bash
