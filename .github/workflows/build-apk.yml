@@ -37,49 +37,35 @@ jobs:
         run: |
           set -e
           export PATH="$JAVA_HOME/bin:$PATH"
-          echo "SDK JAVA_HOME=$JAVA_HOME"
-          java -version
-
           mkdir -p "$ANDROID_HOME/cmdline-tools"
           cd /tmp
           curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o cmdline-tools.zip
           unzip -qo cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
           rm -rf "$ANDROID_HOME/cmdline-tools/latest"
           mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
-
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
           set -o pipefail
           "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Ekstrak ZIP SakuHarian v12 Tabs dan cari root proyek
+      - name: Ekstrak ZIP SakuHarian v12 Tabs dan patch AccountModel
         run: |
           set -e
           rm -rf v12_tabs_src
           mkdir -p v12_tabs_src
 
           ZIP_FILE="SakuHarian_v12_Hijau_Utuh_Tabs_Kondangan.zip"
-          if [ ! -f "$ZIP_FILE" ]; then
-            echo "File ZIP $ZIP_FILE tidak ditemukan di root repo."
-            ls -la
-            exit 1
-          fi
-
-          echo "Mengekstrak $ZIP_FILE"
           unzip -q "$ZIP_FILE" -d v12_tabs_src
 
-          SETTINGS_FILE=$(find v12_tabs_src -maxdepth 6 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) | head -n 1 || true)
-          if [ -z "$SETTINGS_FILE" ]; then
-            echo "settings.gradle tidak ditemukan di dalam ZIP."
-            find v12_tabs_src -maxdepth 6
-            exit 1
-          fi
-
+          SETTINGS_FILE=$(find v12_tabs_src -maxdepth 6 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) | head -n 1)
           PROJECT_DIR=$(dirname "$SETTINGS_FILE")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Root proyek terdeteksi -> $PROJECT_DIR"
-          ls -la "$PROJECT_DIR"
+
+          ACCOUNT_MODEL=$(find v12_tabs_src -path "*/model/AccountModel.java" | head -n 1 || true)
+          if [ -n "$ACCOUNT_MODEL" ]; then
+            python3 -c 'import re,sys; p=sys.argv[1]; s=open(p,encoding="utf-8").read(); f1="owner" if re.search(r"\bowner\b",s) else ("recordedBy" if re.search(r"\brecordedBy\b",s) else None); f2="balance" if re.search(r"\bbalance\b",s) else ("amount" if re.search(r"\bamount\b",s) else None); s=re.sub(r"\}\s*$", (f"\n    public String getOwner(){{return this.{f1};}}" if f1 and "getOwner(" not in s else "") + (f"\n    public double getBalance(){{return this.{f2};}}" if f2 and "getBalance(" not in s else "") + "\n}\n", s.strip()); open(p,"w",encoding="utf-8").write(s)' "$ACCOUNT_MODEL"
+          fi
 
       - name: Build Debug APK
         env:
@@ -90,12 +76,8 @@ jobs:
         run: |
           set -e
           export PATH="$JAVA_HOME/bin:$PATH"
-          echo "Build JAVA_HOME=$JAVA_HOME"
-          java -version
-
           rm -f "$HOME/.gradle/init.d/gradle-actions.build-result-capture.init.gradle"
           printf "sdk.dir=%s\n" "$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
-
           cd "$PROJECT_DIR"
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --console=plain --warning-mode=none
