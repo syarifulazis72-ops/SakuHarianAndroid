@@ -62,19 +62,18 @@ jobs:
           echo "Root proyek terdeteksi -> $PROJECT_DIR"
           ls -la "$PROJECT_DIR"
 
-      - name: Siapkan Gradle wrapper dan local.properties
+      - name: Unduh Gradle 8.2.1 dan tulis local.properties
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
           set -e
           rm -f "$HOME/.gradle/init.d/gradle-actions.build-result-capture.init.gradle"
-          rm -rf /tmp/gradle-v13
+          rm -rf /tmp/gradle-v13 /tmp/gradle-8.2.1 /tmp/gradle-8.2.1-bin.zip
           printf "sdk.dir=%s\n" "$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
 
-          if [ ! -f "$PROJECT_DIR/gradlew" ]; then
-            gradle wrapper --gradle-version 8.2.1 --project-dir "$PROJECT_DIR" --no-daemon
-          fi
-          chmod +x "$PROJECT_DIR/gradlew"
+          curl -fsSL https://services.gradle.org/distributions/gradle-8.2.1-bin.zip -o /tmp/gradle-8.2.1-bin.zip
+          unzip -q /tmp/gradle-8.2.1-bin.zip -d /tmp
+          /tmp/gradle-8.2.1/bin/gradle --version
 
       - name: Build Debug APK
         env:
@@ -84,7 +83,7 @@ jobs:
         run: |
           set -e
           cd "$PROJECT_DIR"
-          ./gradlew assembleDebug --no-daemon --console=plain --warning-mode=none
+          /tmp/gradle-8.2.1/bin/gradle assembleDebug --no-daemon --console=plain --warning-mode=none
 
       - name: Upload APK Debug
         if: always()
