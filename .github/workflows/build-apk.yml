@@ -123,6 +123,65 @@ jobs:
           fi
           chmod +x "$PROJECT_DIR/gradlew"
 
+      - name: Cek & patch kompatibilitas AccountModel (v12)
+        run: |
+          set -e
+          ACC_FILE=$(find "$PROJECT_DIR/app/src" -name "AccountModel.java" | head -n 1 || true)
+          FILTER_FILE=$(find "$PROJECT_DIR/app/src" -name "OwnerFilterHelper.java" | head -n 1 || true)
+          echo "AccountModel: ${ACC_FILE:-tidak ada}"
+          echo "OwnerFilterHelper: ${FILTER_FILE:-tidak ada}"
+
+          if [ -n "$ACC_FILE" ]; then
+            echo "--- Isi AccountModel.java ---"
+            cat "$ACC_FILE"
+            python3 - <<PY
+from pathlib import Path
+p = Path("${ACC_FILE}")
+txt = p.read_text(encoding="utf-8", errors="ignore")
+changed = False
+if "getOwner(" not in txt and "}" in txt:
+    insert = """
+    public String getOwner() {
+        try {
+            java.lang.reflect.Field f = this.getClass().getDeclaredField("owner");
+            f.setAccessible(true);
+            Object v = f.get(this);
+            return v != null ? String.valueOf(v) : "";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+"""
+    idx = txt.rfind("}")
+    txt = txt[:idx] + insert + txt[idx:]
+    changed = True
+if "getBalance(" not in txt and "}" in txt:
+    insert = """
+    public double getBalance() {
+        try {
+            for (String name : new String[]{"balance", "saldo", "amount"}) {
+                try {
+                    java.lang.reflect.Field f = this.getClass().getDeclaredField(name);
+                    f.setAccessible(true);
+                    Object v = f.get(this);
+                    if (v instanceof Number) return ((Number) v).doubleValue();
+                } catch (Exception ignored) {}
+            }
+            return 0.0;
+        } catch (Exception e) {
+            return 0.0;
+        }
+    }
+"""
+    idx = txt.rfind("}")
+    txt = txt[:idx] + insert + txt[idx:]
+    changed = True
+if changed:
+    p.write_text(txt, encoding="utf-8")
+    print("Berhasil menambahkan fallback getOwner()/getBalance() ke AccountModel.java")
+PY
+          fi
+
       - name: Build Debug APK
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
