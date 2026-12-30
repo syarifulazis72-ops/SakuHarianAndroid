@@ -30,12 +30,12 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Extract SakuHarian v12 Hijau Utuh Tabs Fixed
+      - name: Extract SakuHarian v12 Hijau Utuh Tabs Fixed v2
         shell: bash
         run: |
           rm -rf build_utuh
           mkdir -p build_utuh
-          unzip -q "SakuHarian_v12_Hijau_Utuh_Tabs_Fixed.zip" -d build_utuh
+          unzip -q "SakuHarian_v12_Hijau_Utuh_Tabs_Fixed_v2.zip" -d build_utuh
           PROJECT_ROOT="build_utuh/SakuHarian_v12_Hijau_Utuh/SakuHarian_v12"
           test -d "$PROJECT_ROOT" || { echo "PROJECT_ROOT not found"; exit 1; }
           chmod +x "$PROJECT_ROOT/gradlew" || true
