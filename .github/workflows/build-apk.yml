@@ -2,7 +2,9 @@ name: Build APK SakuHarian v12
 
 on:
   push:
-    branches: [ "main", "master" ]
+    branches:
+      - main
+      - master
   workflow_dispatch:
 
 jobs:
@@ -16,10 +18,10 @@ jobs:
       - name: Setup JDK 17
         uses: actions/setup-java@v5
         with:
-          java-version: '17'
-          distribution: 'temurin'
+          java-version: "17"
+          distribution: "temurin"
 
-      - name: Setup Android SDK (CLI)
+      - name: Setup Android SDK CLI
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
@@ -30,14 +32,9 @@ jobs:
           unzip -q cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
           mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "platform-tools" \
-            "platforms;android-33" \
-            "platforms;android-34" \
-            "build-tools;33.0.2" \
-            "build-tools;34.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-33" "platforms;android-34" "build-tools;33.0.2" "build-tools;34.0.0"
 
-      - name: Ekstrak ZIP SakuHarian v12 & cari root proyek
+      - name: Ekstrak ZIP SakuHarian v12 dan cari root proyek
         run: |
           set -e
           rm -rf v12_src
@@ -50,7 +47,7 @@ jobs:
             exit 1
           fi
 
-          echo "Mengekstrak: $ZIP_FILE"
+          echo "Mengekstrak $ZIP_FILE"
           unzip -q "$ZIP_FILE" -d v12_src
 
           SETTINGS_FILE=$(find v12_src -maxdepth 6 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) | head -n 1 || true)
@@ -68,19 +65,19 @@ jobs:
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Root proyek terdeteksi: $PROJECT_DIR"
+          echo "Root proyek terdeteksi -> $PROJECT_DIR"
           ls -la "$PROJECT_DIR"
 
-      - name: Lengkapi file Gradle root (jika hilang) & bersihkan init script
+      - name: Lengkapi file Gradle root dan bersihkan init script
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
           set -e
           rm -f "$HOME/.gradle/init.d/gradle-actions.build-result-capture.init.gradle"
-          echo "sdk.dir=$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
+          printf "sdk.dir=%s\n" "$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
 
           if [ ! -f "$PROJECT_DIR/settings.gradle" ] && [ ! -f "$PROJECT_DIR/settings.gradle.kts" ]; then
-            cat << 'EOF' > "$PROJECT_DIR/settings.gradle"
+            cat <<'EOF' > "$PROJECT_DIR/settings.gradle"
 pluginManagement {
     repositories {
         google()
@@ -101,7 +98,7 @@ EOF
           fi
 
           if [ ! -f "$PROJECT_DIR/build.gradle" ] && [ ! -f "$PROJECT_DIR/build.gradle.kts" ]; then
-            cat << 'EOF' > "$PROJECT_DIR/build.gradle"
+            cat <<'EOF' > "$PROJECT_DIR/build.gradle"
 plugins {
     id 'com.android.application' version '8.5.2' apply false
 }
@@ -109,13 +106,7 @@ EOF
           fi
 
           mkdir -p "$PROJECT_DIR/gradle/wrapper"
-          cat << 'EOF' > "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
-distributionBase=GRADLE_USER_HOME
-distributionPath=wrapper/dists
-distributionUrl=https\://services.gradle.org/distributions/gradle-8.7-bin.zip
-zipStoreBase=GRADLE_USER_HOME
-zipStorePath=wrapper/dists
-EOF
+          printf "distributionBase=GRADLE_USER_HOME\ndistributionPath=wrapper/dists\ndistributionUrl=https\\://services.gradle.org/distributions/gradle-8.7-bin.zip\nzipStoreBase=GRADLE_USER_HOME\nzipStorePath=wrapper/dists\n" > "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
 
           if [ ! -f "$PROJECT_DIR/gradlew" ]; then
             gradle wrapper --gradle-version 8.7 --project-dir "$PROJECT_DIR" --no-daemon
