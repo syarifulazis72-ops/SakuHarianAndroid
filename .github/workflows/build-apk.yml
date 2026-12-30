@@ -1,4 +1,4 @@
-name: Build APK SakuHarian v13
+name: Build APK SakuHarian v12 Tabs
 
 on:
   push:
@@ -34,61 +34,32 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Ekstrak ZIP SakuHarian v13 dan cari root proyek
+      - name: Ekstrak ZIP SakuHarian v12 Tabs
         run: |
           set -e
-          rm -rf v13_src
-          mkdir -p v13_src
-
-          ZIP_FILE=$(ls -1 SakuHarian_v13*.zip 2>/dev/null | head -n 1 || true)
-          if [ -z "$ZIP_FILE" ]; then
-            echo "File ZIP SakuHarian_v13*.zip tidak ditemukan di root repo."
-            ls -la
-            exit 1
-          fi
-
-          echo "Mengekstrak $ZIP_FILE"
-          unzip -q "$ZIP_FILE" -d v13_src
-
-          SETTINGS_FILE=$(find v13_src -maxdepth 6 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) | head -n 1 || true)
-          if [ -z "$SETTINGS_FILE" ]; then
-            echo "settings.gradle tidak ditemukan di dalam ZIP."
-            find v13_src -maxdepth 6
-            exit 1
-          fi
-
-          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          rm -rf v12_tabs_src
+          mkdir -p v12_tabs_src
+          ZIP_FILE="SakuHarian_v12_Hijau_Utuh_Tabs_Kondangan.zip"
+          unzip -q "$ZIP_FILE" -d v12_tabs_src
+          PROJECT_DIR=$(find v12_tabs_src -maxdepth 6 -name "settings.gradle" -printf '%h\n' | head -n 1)
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Root proyek terdeteksi -> $PROJECT_DIR"
-          ls -la "$PROJECT_DIR"
-
-      - name: Unduh Gradle 8.2.1 dan tulis local.properties
-        env:
-          ANDROID_HOME: /usr/local/lib/android/sdk
-        run: |
-          set -e
-          rm -f "$HOME/.gradle/init.d/gradle-actions.build-result-capture.init.gradle"
-          rm -rf /tmp/gradle-v13 /tmp/gradle-8.2.1 /tmp/gradle-8.2.1-bin.zip
-          printf "sdk.dir=%s\n" "$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
-
-          curl -fsSL https://services.gradle.org/distributions/gradle-8.2.1-bin.zip -o /tmp/gradle-8.2.1-bin.zip
-          unzip -q /tmp/gradle-8.2.1-bin.zip -d /tmp
-          /tmp/gradle-8.2.1/bin/gradle --version
 
       - name: Build Debug APK
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
-          GRADLE_USER_HOME: /tmp/gradle-v13
           GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8"
         run: |
           set -e
+          rm -f "$HOME/.gradle/init.d/gradle-actions.build-result-capture.init.gradle"
+          printf "sdk.dir=%s\n" "$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
           cd "$PROJECT_DIR"
-          /tmp/gradle-8.2.1/bin/gradle assembleDebug --no-daemon --console=plain --warning-mode=none
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --console=plain --warning-mode=none
 
       - name: Upload APK Debug
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SakuHarian-v13-debug-apk
-          path: "v13_src/**/build/outputs/apk/debug/*.apk"
+          name: SakuHarian-v12-tabs-debug-apk
+          path: "v12_tabs_src/**/build/outputs/apk/debug/*.apk"
           if-no-files-found: ignore
