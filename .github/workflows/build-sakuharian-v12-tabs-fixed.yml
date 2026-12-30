@@ -11,7 +11,7 @@ on:
     branches:
       - main
     paths:
-      - "SakuHarian_v12_Hijau_Utuh_Tabs_Fixed.zip"
+      - "SakuHarian_v12_Hijau_Utuh_Tabs_Fixed_v2.zip"
       - ".github/workflows/build-sakuharian-v12-tabs-fixed.yml"
 
 permissions:
