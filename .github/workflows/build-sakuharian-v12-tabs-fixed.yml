@@ -41,6 +41,81 @@ jobs:
           chmod +x "$PROJECT_ROOT/gradlew" || true
           echo "PROJECT_ROOT=$PROJECT_ROOT" >> "$GITHUB_ENV"
 
+      - name: Patch MainActivity.java
+        shell: bash
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+          import os
+          import re
+          import textwrap
+
+          project_root = Path(os.environ["PROJECT_ROOT"])
+          targets = list(project_root.rglob("MainActivity.java"))
+          assert targets, f"MainActivity.java tidak ditemukan di {project_root}"
+
+          for p in targets:
+              src = p.read_text(encoding="utf-8")
+
+              if "import android.widget.GridLayout;" not in src:
+                  src = src.replace(
+                      "import android.widget.FrameLayout;",
+                      "import android.widget.FrameLayout;\nimport android.widget.GridLayout;\nimport android.widget.ImageView;",
+                      1,
+                  )
+
+              src = re.sub(
+                  r"(bottomNavV12\.setOnItemSelectedListener\(item -> \{.*?\n\s*\}\);\n\s*\}\n)",
+                  lambda m: re.sub(r"\n[ \t]*\}\n$", "\n", m.group(0)),
+                  src,
+                  count=1,
+                  flags=re.DOTALL,
+              )
+
+              src = src.replace("g.currentAmount", "g.savedAmount")
+              src = src.replace("g.name", "g.title")
+              src = src.replace("showGoalDepositDialog(g)", "showDepositGoalDialog(g)")
+
+              old_rg = textwrap.dedent("""\
+                  rgType.setOnCheckedChangeListener((group, checkedId) -> {
+                      if (checkedId == R.id.rbIncome) {
+                          spinnerCategory.setAdapter(incCatAdapter);
+                      } else {
+                          spinnerCategory.setAdapter(expCatAdapter);
+                      }
+                  });""")
+
+              new_rg = textwrap.dedent("""\
+                  rgType.setOnCheckedChangeListener((group, checkedId) -> {
+                      if (checkedId == R.id.rbIncome) {
+                          spinnerCategory.setAdapter(incCatAdapter);
+                          populateCategoryGrid(gridCategory, spinnerCategory, incomeCategories, incomeCategories[0]);
+                      } else {
+                          spinnerCategory.setAdapter(expCatAdapter);
+                          populateCategoryGrid(gridCategory, spinnerCategory, expenseCategories, expenseCategories[0]);
+                      }
+                  });""")
+
+              if old_rg in src:
+                  src = src.replace(old_rg, new_rg, 1)
+              else:
+                  src = re.sub(
+                      r"rgType\.setOnCheckedChangeListener\(\(group,\s*checkedId\)\s*->\s*\{\s*"
+                      r"if\s*\(checkedId\s*==\s*R\.id\.rbIncome\)\s*\{\s*"
+                      r"spinnerCategory\.setAdapter\(incCatAdapter\);\s*"
+                      r"\}\s*else\s*\{\s*"
+                      r"spinnerCategory\.setAdapter\(expCatAdapter\);\s*"
+                      r"\}\s*\}\);",
+                      new_rg,
+                      src,
+                      count=1,
+                      flags=re.DOTALL,
+                  )
+
+              p.write_text(src, encoding="utf-8")
+              print("Patched:", p)
+          EOF
+
       - name: Prepare Android SDK & Local Properties
         shell: bash
         run: |
