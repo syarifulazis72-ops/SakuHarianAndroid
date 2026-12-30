@@ -41,6 +41,92 @@ jobs:
           chmod +x "$PROJECT_ROOT/gradlew" || true
           echo "PROJECT_ROOT=$PROJECT_ROOT" >> "$GITHUB_ENV"
 
+      - name: Patch XML IDs
+        shell: bash
+        run: |
+          RES_LAYOUT="$PROJECT_ROOT/app/src/main/res/layout"
+          DLG="$RES_LAYOUT/dialog_add_transaction.xml"
+          ACT="$RES_LAYOUT/activity_main.xml"
+
+          if [ -f "$DLG" ] && ! grep -q 'gridTxCategory' "$DLG"; then
+            python3 - "$DLG" <<'PY'
+          import sys
+          from pathlib import Path
+          p = Path(sys.argv[1])
+          xml = p.read_text(encoding="utf-8")
+          snippet = '\n    <GridLayout android:id="@+id/gridTxCategory" android:layout_width="match_parent" android:layout_height="wrap_content" android:columnCount="4"/>\n'
+          for tag in ("</LinearLayout>", "</ScrollView>"):
+              if tag in xml:
+                  a, b = xml.rsplit(tag, 1)
+                  p.write_text(a + snippet + tag + b, encoding="utf-8")
+                  break
+          PY
+          fi
+
+          if [ -f "$ACT" ]; then
+            cat <<'XML' > /tmp/saku_target_more.xml
+          <ScrollView
+              android:id="@+id/layoutTargetSection"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:visibility="gone">
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:orientation="vertical"
+                  android:padding="16dp">
+                  <Button
+                      android:id="@+id/btnAddTargetPage"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:text="+ Buat Target Baru" />
+                  <LinearLayout
+                      android:id="@+id/listTargetItems"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:orientation="vertical" />
+              </LinearLayout>
+          </ScrollView>
+          <ScrollView
+              android:id="@+id/layoutMoreSection"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:visibility="gone">
+              <LinearLayout
+                  android:id="@+id/listMoreMenuItems"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:orientation="vertical"
+                  android:padding="16dp" />
+          </ScrollView>
+          XML
+
+            python3 - "$ACT" <<'PY'
+          import sys
+          from pathlib import Path
+          p = Path(sys.argv[1])
+          xml = p.read_text(encoding="utf-8")
+          addon = Path("/tmp/saku_target_more.xml").read_text(encoding="utf-8")
+          parts = []
+          if "layoutTargetSection" not in xml:
+              parts.append(addon.split("</ScrollView>\n<ScrollView")[0] + "</ScrollView>")
+          if "layoutMoreSection" not in xml or "listMoreMenuItems" not in xml:
+              parts.append("<ScrollView" + addon.split("<ScrollView", 2)[2])
+          if parts:
+              inject = "\n" + "\n".join(parts) + "\n"
+              for tag in (
+                  "</androidx.coordinatorlayout.widget.CoordinatorLayout>",
+                  "</RelativeLayout>",
+                  "</FrameLayout>",
+                  "</LinearLayout>",
+              ):
+                  if tag in xml:
+                      a, b = xml.rsplit(tag, 1)
+                      p.write_text(a + inject + tag + b, encoding="utf-8")
+                      break
+          PY
+          fi
+
       - name: Patch MainActivity.java
         shell: bash
         run: |
@@ -48,7 +134,6 @@ jobs:
           from pathlib import Path
           import os
           import re
-          import textwrap
 
           project_root = Path(os.environ["PROJECT_ROOT"])
           targets = list(project_root.rglob("MainActivity.java"))
@@ -76,41 +161,26 @@ jobs:
               src = src.replace("g.name", "g.title")
               src = src.replace("showGoalDepositDialog(g)", "showDepositGoalDialog(g)")
 
-              old_rg = textwrap.dedent("""\
-                  rgType.setOnCheckedChangeListener((group, checkedId) -> {
-                      if (checkedId == R.id.rbIncome) {
-                          spinnerCategory.setAdapter(incCatAdapter);
-                      } else {
-                          spinnerCategory.setAdapter(expCatAdapter);
-                      }
-                  });""")
-
-              new_rg = textwrap.dedent("""\
-                  rgType.setOnCheckedChangeListener((group, checkedId) -> {
-                      if (checkedId == R.id.rbIncome) {
-                          spinnerCategory.setAdapter(incCatAdapter);
-                          populateCategoryGrid(gridCategory, spinnerCategory, incomeCategories, incomeCategories[0]);
-                      } else {
-                          spinnerCategory.setAdapter(expCatAdapter);
-                          populateCategoryGrid(gridCategory, spinnerCategory, expenseCategories, expenseCategories[0]);
-                      }
-                  });""")
-
-              if old_rg in src:
-                  src = src.replace(old_rg, new_rg, 1)
-              else:
-                  src = re.sub(
-                      r"rgType\.setOnCheckedChangeListener\(\(group,\s*checkedId\)\s*->\s*\{\s*"
-                      r"if\s*\(checkedId\s*==\s*R\.id\.rbIncome\)\s*\{\s*"
-                      r"spinnerCategory\.setAdapter\(incCatAdapter\);\s*"
-                      r"\}\s*else\s*\{\s*"
-                      r"spinnerCategory\.setAdapter\(expCatAdapter\);\s*"
-                      r"\}\s*\}\);",
-                      new_rg,
-                      src,
-                      count=1,
-                      flags=re.DOTALL,
-                  )
+              src = re.sub(
+                  r"rgType\.setOnCheckedChangeListener\(\(group,\s*checkedId\)\s*->\s*\{\s*"
+                  r"if\s*\(checkedId\s*==\s*R\.id\.rbIncome\)\s*\{\s*"
+                  r"spinnerCategory\.setAdapter\(incCatAdapter\);\s*"
+                  r"\}\s*else\s*\{\s*"
+                  r"spinnerCategory\.setAdapter\(expCatAdapter\);\s*"
+                  r"\}\s*\}\);",
+                  "rgType.setOnCheckedChangeListener((group, checkedId) -> {\n"
+                  "            if (checkedId == R.id.rbIncome) {\n"
+                  "                spinnerCategory.setAdapter(incCatAdapter);\n"
+                  "                populateCategoryGrid(gridCategory, spinnerCategory, incomeCategories, incomeCategories[0]);\n"
+                  "            } else {\n"
+                  "                spinnerCategory.setAdapter(expCatAdapter);\n"
+                  "                populateCategoryGrid(gridCategory, spinnerCategory, expenseCategories, expenseCategories[0]);\n"
+                  "            }\n"
+                  "        });",
+                  src,
+                  count=1,
+                  flags=re.DOTALL,
+              )
 
               p.write_text(src, encoding="utf-8")
               print("Patched:", p)
