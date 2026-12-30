@@ -24,34 +24,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 11 (for Gradle 6.7.1)
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "11"
-
       - name: Set up JDK 17 (for Android SDK cmdline-tools)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Force JAVA_HOME to JDK 17 for setup-android
-        shell: bash
-        run: |
-          JDK17_DIR="$(dirname "$(dirname "$(readlink -f "$(which javac)")")")"
-          if [ ! -x "$JDK17_DIR/bin/java" ] || ! "$JDK17_DIR/bin/java" -version 2>&1 | grep -q '"17\.'; then
-            JDK17_DIR="$(find /opt/hostedtoolcache/Java_Temurin_jdk/17.* /usr/lib/jvm -maxdepth 3 -name javac 2>/dev/null | head -n 1 | xargs -r dirname | xargs -r dirname)"
-          fi
-          echo "SDK_JAVA_HOME=$JDK17_DIR" >> "$GITHUB_ENV"
-          echo "JAVA_HOME=$JDK17_DIR" >> "$GITHUB_ENV"
-          echo "$JDK17_DIR/bin" >> "$GITHUB_PATH"
-          "$JDK17_DIR/bin/java" -version
-
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-        env:
-          JAVA_HOME: ${{ env.SDK_JAVA_HOME }}
+
+      - name: Install JDK 11 (for Gradle 6.7.1)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "11"
 
       - name: Extract SakuHarian v12 Hijau Utuh Tabs Fixed
         shell: bash
@@ -68,9 +54,12 @@ jobs:
         shell: bash
         run: |
           TASK="${{ github.event.inputs.gradle_task || 'assembleDebug' }}"
-          JDK11_DIR="$(find /opt/hostedtoolcache/Java_Temurin_jdk/11.* /usr/lib/jvm -maxdepth 3 -name javac 2>/dev/null | head -n 1 | xargs -r dirname | xargs -r dirname)"
+          JDK11_DIR="${JAVA_HOME_11_X64:-}"
+          if [ -z "$JDK11_HOME" ] && [ -z "$JDK11_DIR" ]; then
+            JDK11_DIR="$(find /opt/hostedtoolcache/Java_Temurin_jdk/11.* /usr/lib/jvm -maxdepth 3 -name javac 2>/dev/null | head -n 1 | xargs -r dirname | xargs -r dirname)"
+          fi
           cd "$PROJECT_ROOT"
-          echo "Gradle JDK 11: $JDK11_DIR"
+          echo "Using JDK 11: $JDK11_DIR"
           JAVA_HOME="$JDK11_DIR" ./gradlew --stacktrace -Dorg.gradle.java.home="$JDK11_DIR" "$TASK"
 
       - name: Collect APK
