@@ -68,54 +68,58 @@ jobs:
           echo "Root proyek terdeteksi -> $PROJECT_DIR"
           ls -la "$PROJECT_DIR"
 
-      - name: Lengkapi file Gradle root dan bersihkan init script
+      - name: Lengkapi file Gradle root, selaraskan AGP & bersihkan init script
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
           set -e
           rm -f "$HOME/.gradle/init.d/gradle-actions.build-result-capture.init.gradle"
+          rm -rf /tmp/gradle-v12
           printf "sdk.dir=%s\n" "$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
 
-          if [ ! -f "$PROJECT_DIR/settings.gradle" ] && [ ! -f "$PROJECT_DIR/settings.gradle.kts" ]; then
-            printf '%s\n' \
-              'pluginManagement {' \
-              '    repositories {' \
-              '        google()' \
-              '        mavenCentral()' \
-              '        gradlePluginPortal()' \
-              '    }' \
-              '}' \
-              'dependencyResolutionManagement {' \
-              '    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)' \
-              '    repositories {' \
-              '        google()' \
-              '        mavenCentral()' \
-              '    }' \
-              '}' \
-              'rootProject.name = "SakuHarian_v12"' \
-              'include(":app")' \
-              > "$PROJECT_DIR/settings.gradle"
-          fi
+          printf '%s\n' \
+            'pluginManagement {' \
+            '    repositories {' \
+            '        google()' \
+            '        mavenCentral()' \
+            '        gradlePluginPortal()' \
+            '    }' \
+            '}' \
+            'dependencyResolutionManagement {' \
+            '    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)' \
+            '    repositories {' \
+            '        google()' \
+            '        mavenCentral()' \
+            '    }' \
+            '}' \
+            'rootProject.name = "SakuHarian_v12"' \
+            'include(":app")' \
+            > "$PROJECT_DIR/settings.gradle"
 
-          if [ ! -f "$PROJECT_DIR/build.gradle" ] && [ ! -f "$PROJECT_DIR/build.gradle.kts" ]; then
-            printf '%s\n' \
-              'plugins {' \
-              "    id 'com.android.application' version '8.5.2' apply false" \
-              '}' \
-              > "$PROJECT_DIR/build.gradle"
+          printf '%s\n' \
+            'plugins {' \
+            "    id 'com.android.application' version '8.1.4' apply false" \
+            '}' \
+            > "$PROJECT_DIR/build.gradle"
+
+          if [ -f "$PROJECT_DIR/app/build.gradle" ]; then
+            sed -i 's/buildToolsVersion "30\.0\.3"/buildToolsVersion "33.0.2"/g' "$PROJECT_DIR/app/build.gradle"
+            if ! grep -q "namespace " "$PROJECT_DIR/app/build.gradle"; then
+              sed -i "s/android {/android {\n    namespace 'com.azis.sakuharian'/g" "$PROJECT_DIR/app/build.gradle"
+            fi
           fi
 
           mkdir -p "$PROJECT_DIR/gradle/wrapper"
           printf '%s\n' \
             'distributionBase=GRADLE_USER_HOME' \
             'distributionPath=wrapper/dists' \
-            'distributionUrl=https\://services.gradle.org/distributions/gradle-8.7-bin.zip' \
+            'distributionUrl=https\://services.gradle.org/distributions/gradle-8.2.1-bin.zip' \
             'zipStoreBase=GRADLE_USER_HOME' \
             'zipStorePath=wrapper/dists' \
             > "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
 
           if [ ! -f "$PROJECT_DIR/gradlew" ]; then
-            gradle wrapper --gradle-version 8.7 --project-dir "$PROJECT_DIR" --no-daemon
+            gradle wrapper --gradle-version 8.2.1 --project-dir "$PROJECT_DIR" --no-daemon
           fi
           chmod +x "$PROJECT_DIR/gradlew"
 
@@ -127,7 +131,7 @@ jobs:
         run: |
           set -e
           cd "$PROJECT_DIR"
-          ./gradlew assembleDebug --no-daemon --console=plain
+          ./gradlew assembleDebug --no-daemon --console=plain --warning-mode=none
 
       - name: Upload APK Debug
         if: always()
